@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 运行期数据（数据库 / 本地存储 / 日志 / 工作目录）
+runtime/
+runtime_dev/
+_scratch/
+*.log
+worker_work/
+runtime_dev/worker_work/
+
+# 模型权重（需单独下载，见 deploy/autodl_setup.sh）
+models/
+
+# 大文件
+*.zip
+*.safetensors
+!docs/**/*.png
+!docs/**/*.jpg
+!sim/results/*.png
+!sim/results/*.json
+!sim/results/*.csv

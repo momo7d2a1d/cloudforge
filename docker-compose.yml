@@ -1,0 +1,30 @@
+services:
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: cloudforge
+      MINIO_ROOT_PASSWORD: cloudforge123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./runtime/minio:/data
+    restart: unless-stopped
+
+  control-plane:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.control_plane
+    environment:
+      CF_DATA_DIR: /data
+      CF_STORAGE: minio
+      CF_MINIO_ENDPOINT: minio:9000
+      CF_HEARTBEAT_TIMEOUT: "20"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./runtime/docker:/data
+    depends_on:
+      - minio
+    restart: unless-stopped

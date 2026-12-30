@@ -1,0 +1,384 @@
+{
+  "meta": {
+    "n_gpus": 8,
+    "tenants": [
+      "A",
+      "B"
+    ],
+    "quota_gpus_per_tenant": {
+      "A": 4,
+      "B": 4
+    },
+    "gpu_util_ceiling": 1.0,
+    "n_jobs_per_run": 400,
+    "lambdas": [
+      0.05,
+      0.1,
+      0.15,
+      0.2,
+      0.25,
+      0.3
+    ],
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "policies": [
+      "FIFO",
+      "PRIORITY",
+      "PRIORITY+BACKFILL",
+      "EASY_BACKFILL",
+      "PREEMPT"
+    ],
+    "checkpoint_interval_s": 15.0,
+    "preempt_priority_gap": 3,
+    "preempt_priority_step": 1,
+    "preempt_priority_cap": 9,
+    "wasted_ratio_definition": "sum of lost job-seconds on preemption / sum of duration_required",
+    "gpu_util_definition": "busy GPU-seconds / (n_gpus * time of last completion)"
+  },
+  "headline_lambda_0.20": {
+    "FIFO": {
+      "mean_wait": 1721.1778,
+      "p95_wait": 3254.7484,
+      "max_wait": 3439.8524,
+      "mean_turnaround": 1781.0558,
+      "gpu_util": 0.6965,
+      "preemptions": 0.0,
+      "preempted_jobs": 0.0,
+      "wasted_ratio": 0.0,
+      "makespan": 5543.1456,
+      "mean_wait_high": 1697.5745,
+      "mean_wait_medium": 1736.6599,
+      "mean_wait_low": 1695.8951
+    },
+    "PRIORITY": {
+      "mean_wait": 1662.3775,
+      "p95_wait": 4029.9275,
+      "max_wait": 4254.2818,
+      "mean_turnaround": 1722.2555,
+      "gpu_util": 0.7151,
+      "preemptions": 0.0,
+      "preempted_jobs": 0.0,
+      "wasted_ratio": 0.0,
+      "makespan": 5397.5983,
+      "mean_wait_high": 23.3102,
+      "mean_wait_medium": 1495.8218,
+      "mean_wait_low": 3749.0202
+    },
+    "PRIORITY+BACKFILL": {
+      "mean_wait": 695.2915,
+      "p95_wait": 2413.1999,
+      "max_wait": 3606.6217,
+      "mean_turnaround": 755.1695,
+      "gpu_util": 0.9363,
+      "preemptions": 0.0,
+      "preempted_jobs": 0.0,
+      "wasted_ratio": 0.0,
+      "makespan": 4126.9705,
+      "mean_wait_high": 276.8869,
+      "mean_wait_medium": 634.6967,
+      "mean_wait_low": 1276.2626
+    },
+    "EASY_BACKFILL": {
+      "mean_wait": 929.9372,
+      "p95_wait": 2811.8058,
+      "max_wait": 3324.7362,
+      "mean_turnaround": 989.8152,
+      "gpu_util": 0.915,
+      "preemptions": 0.0,
+      "preempted_jobs": 0.0,
+      "wasted_ratio": 0.0,
+      "makespan": 4220.7608,
+      "mean_wait_high": 33.9034,
+      "mean_wait_medium": 763.0977,
+      "mean_wait_low": 2291.3466
+    },
+    "PREEMPT": {
+      "mean_wait": 869.1301,
+      "p95_wait": 2793.4598,
+      "max_wait": 3402.5312,
+      "mean_turnaround": 958.1628,
+      "gpu_util": 0.9392,
+      "preemptions": 113.7,
+      "preempted_jobs": 80.7,
+      "wasted_ratio": 0.0311,
+      "makespan": 4222.3253,
+      "mean_wait_high": 6.7948,
+      "mean_wait_medium": 658.3397,
+      "mean_wait_low": 2321.316
+    }
+  },
+  "findings": [
+    {
+      "id": "backfill_vs_fifo_lambda_0.2",
+      "statement": "At lambda=0.20, PRIORITY+BACKFILL vs FIFO: mean wait 1721.2 s -> 695.3 s (-59.6%), p95 wait 3254.7 s -> 2413.2 s (-25.9%), mean turnaround 1781.1 s -> 755.2 s (-57.6%), gpu_util 0.697 -> 0.936 (+34.4%). Skipping jobs that do not fit keeps the 8 GPU slots busy instead of stalling behind a blocked head job.",
+      "metrics": {
+        "FIFO": {
+          "mean_wait": 1721.18,
+          "p95_wait": 3254.75,
+          "mean_turnaround": 1781.06,
+          "gpu_util": 0.6965
+        },
+        "PRIORITY+BACKFILL": {
+          "mean_wait": 695.29,
+          "p95_wait": 2413.2,
+          "mean_turnaround": 755.17,
+          "gpu_util": 0.9363
+        },
+        "mean_wait_change_pct": -59.6,
+        "p95_wait_change_pct": -25.86,
+        "mean_turnaround_change_pct": -57.6
+      }
+    },
+    {
+      "id": "priority_vs_backfill_lambda_0.2",
+      "statement": "At lambda=0.20, strict PRIORITY cuts high-priority (P=9) mean wait from 1697.6 s (FIFO) to 23.3 s (-98.6%) but starves low-priority (P=1) jobs (1695.9 s -> 3749.0 s, +121.1%) and leaves GPUs idle (gpu_util 0.697 -> 0.715), so overall mean wait barely moves (1721.2 s -> 1662.4 s, -3.4%). Backfill (PRIORITY+BACKFILL) fixes overall wait (695.3 s) but lets low/medium backfilled jobs hold GPUs (and tenant quota) when a P=9 job arrives, so high-priority mean wait is 276.9 s - worse than strict PRIORITY (23.3 s), which is the motivation for priority preemption (6.8 s).",
+      "metrics": {
+        "mean_wait_high": {
+          "FIFO": 1697.57,
+          "PRIORITY": 23.31,
+          "PRIORITY+BACKFILL": 276.89,
+          "PREEMPT": 6.79
+        },
+        "mean_wait_low": {
+          "FIFO": 1695.9,
+          "PRIORITY": 3749.02,
+          "PRIORITY+BACKFILL": 1276.26,
+          "PREEMPT": 2321.32
+        },
+        "mean_wait": {
+          "FIFO": 1721.18,
+          "PRIORITY": 1662.38,
+          "PRIORITY+BACKFILL": 695.29
+        },
+        "gpu_util": {
+          "FIFO": 0.6965,
+          "PRIORITY": 0.7151,
+          "PRIORITY+BACKFILL": 0.9363
+        }
+      }
+    },
+    {
+      "id": "preempt_effect_lambda_0.2",
+      "statement": "Priority preemption (PREEMPT vs PRIORITY+BACKFILL, lambda=0.20): high-priority (P=9) mean wait 276.9 s -> 6.8 s (-97.5%), overall mean wait 695.3 s -> 869.1 s (+25.0%), low-priority (P=1) mean wait 1276.3 s -> 2321.3 s (+81.9%), p95 wait 2413.2 s -> 2793.5 s (+15.8%). Cost: wasted work rises from 0.00% to 3.11% of total required work (113.7 preemptions/run, 80.7 distinct jobs, each losing < 15 s since checkpoints save progress every 15 s); across lambdas wasted_ratio spans 1.49%-4.44% (1.49% at lambda=0.05, 4.44% at lambda=0.10, 2.17% at lambda=0.30, since with a long backlog most running jobs are already high-priority or priority-boosted and thus immune to preemption).",
+      "metrics": {
+        "mean_wait_high": {
+          "PRIORITY+BACKFILL": 276.89,
+          "PREEMPT": 6.79
+        },
+        "mean_wait_high_change_pct": -97.55,
+        "mean_wait": {
+          "PRIORITY+BACKFILL": 695.29,
+          "PREEMPT": 869.13
+        },
+        "mean_wait_change_pct": 25.0,
+        "mean_wait_low": {
+          "PRIORITY+BACKFILL": 1276.26,
+          "PREEMPT": 2321.32
+        },
+        "wasted_ratio": {
+          "PRIORITY+BACKFILL": 0.0,
+          "PREEMPT": 0.031086
+        },
+        "wasted_ratio_by_lambda": {
+          "0.05": 0.014905,
+          "0.10": 0.044406,
+          "0.15": 0.038558,
+          "0.20": 0.031086,
+          "0.25": 0.026068,
+          "0.30": 0.021696
+        },
+        "preemptions_per_run": 113.7,
+        "preempted_jobs_per_run": 80.7
+      }
+    },
+    {
+      "id": "easy_vs_priority_backfill_lambda_0.2",
+      "statement": "EASY_BACKFILL now differs from PRIORITY+BACKFILL because the tenant quotas (4+4 = 8 GPUs) no longer cap concurrency below the 8-slot cluster, so GPU slots do fill up and an EASY reservation for a blocked head job does trigger. At lambda=0.20, PRIORITY+BACKFILL -> EASY_BACKFILL: overall mean wait 695.3 s -> 929.9 s (+33.7%), p95 wait 2413.2 s -> 2811.8 s (+16.5%), gpu_util 0.936 -> 0.915 (-2.3%), high-priority (P=9) mean wait 276.9 s -> 33.9 s (-87.8%) and low-priority (P=1) mean wait 1276.3 s -> 2291.3 s (+79.5%). The reservation stops later arrivals from backfilling if they would finish after the reservation time, so EASY protects high-priority head jobs (high-priority mean wait 434.1 s -> 41.2 s at lambda=0.30) at the cost of higher overall and low-priority wait and slightly lower utilization. At lambda=0.05 the two policies are still nearly identical (mean wait 10.1 s vs 10.4 s, max per-seed |difference| 2.17 s; gpu_util 0.481 vs 0.481) because contention is light; the gap opens at lambda=0.10 (high-priority mean wait 28.7 s vs 21.6 s), widens at lambda=0.15 (116.5 s vs 26.9 s) and stays wide through lambda=0.30.",
+      "metrics": {
+        "mean_wait": {
+          "PRIORITY+BACKFILL": 695.29,
+          "EASY_BACKFILL": 929.94
+        },
+        "p95_wait": {
+          "PRIORITY+BACKFILL": 2413.2,
+          "EASY_BACKFILL": 2811.81
+        },
+        "gpu_util": {
+          "PRIORITY+BACKFILL": 0.9363,
+          "EASY_BACKFILL": 0.915
+        },
+        "mean_wait_high": {
+          "PRIORITY+BACKFILL": 276.89,
+          "EASY_BACKFILL": 33.9
+        },
+        "mean_wait_low": {
+          "PRIORITY+BACKFILL": 1276.26,
+          "EASY_BACKFILL": 2291.35
+        },
+        "mean_wait_change_pct": 33.75,
+        "mean_wait_high_change_pct": -87.76,
+        "by_lambda_mean_wait": {
+          "0.05": {
+            "PRIORITY+BACKFILL": 10.1,
+            "EASY_BACKFILL": 10.44
+          },
+          "0.10": {
+            "PRIORITY+BACKFILL": 140.48,
+            "EASY_BACKFILL": 175.7
+          },
+          "0.15": {
+            "PRIORITY+BACKFILL": 458.29,
+            "EASY_BACKFILL": 625.2
+          },
+          "0.20": {
+            "PRIORITY+BACKFILL": 695.29,
+            "EASY_BACKFILL": 929.94
+          },
+          "0.25": {
+            "PRIORITY+BACKFILL": 844.02,
+            "EASY_BACKFILL": 1117.84
+          },
+          "0.30": {
+            "PRIORITY+BACKFILL": 958.46,
+            "EASY_BACKFILL": 1242.66
+          }
+        },
+        "by_lambda_gpu_util": {
+          "0.05": {
+            "PRIORITY+BACKFILL": 0.4809,
+            "EASY_BACKFILL": 0.4809
+          },
+          "0.10": {
+            "PRIORITY+BACKFILL": 0.8633,
+            "EASY_BACKFILL": 0.8578
+          },
+          "0.15": {
+            "PRIORITY+BACKFILL": 0.9284,
+            "EASY_BACKFILL": 0.9113
+          },
+          "0.20": {
+            "PRIORITY+BACKFILL": 0.9363,
+            "EASY_BACKFILL": 0.915
+          },
+          "0.25": {
+            "PRIORITY+BACKFILL": 0.9388,
+            "EASY_BACKFILL": 0.9204
+          },
+          "0.30": {
+            "PRIORITY+BACKFILL": 0.9404,
+            "EASY_BACKFILL": 0.9191
+          }
+        },
+        "by_lambda_mean_wait_high": {
+          "0.05": {
+            "PRIORITY+BACKFILL": 5.86,
+            "EASY_BACKFILL": 5.97
+          },
+          "0.10": {
+            "PRIORITY+BACKFILL": 28.69,
+            "EASY_BACKFILL": 21.63
+          },
+          "0.15": {
+            "PRIORITY+BACKFILL": 116.47,
+            "EASY_BACKFILL": 26.93
+          },
+          "0.20": {
+            "PRIORITY+BACKFILL": 276.89,
+            "EASY_BACKFILL": 33.9
+          },
+          "0.25": {
+            "PRIORITY+BACKFILL": 385.67,
+            "EASY_BACKFILL": 34.58
+          },
+          "0.30": {
+            "PRIORITY+BACKFILL": 434.08,
+            "EASY_BACKFILL": 41.21
+          }
+        },
+        "max_abs_diff_vs_priority_backfill_by_metric": {
+          "mean_wait": 370.6992,
+          "p95_wait": 913.7556,
+          "max_wait": 559.6643,
+          "mean_turnaround": 370.6992,
+          "gpu_util": 0.0386,
+          "makespan": 143.3481,
+          "mean_wait_high": 581.7122,
+          "mean_wait_medium": 373.367,
+          "mean_wait_low": 1370.0254
+        },
+        "max_abs_seed_diff_mean_wait_at_lambda_0.05": 2.173,
+        "n_gpu_slots": 8,
+        "max_concurrent_gpus_allowed_by_quotas": 8
+      }
+    },
+    {
+      "id": "utilization_ceiling_and_saturation",
+      "statement": "Tenant quotas (4+4 GPUs) sum to 8 GPUs = the full 8-slot cluster, so they no longer cap cluster-wide gpu_util below the physical ceiling of 1.00; gpu_util can rise above 0.5 (PRIORITY+BACKFILL reaches 0.481 at lambda=0.05, 0.863 at lambda=0.10, 0.936 at lambda=0.20 and 0.940 at lambda=0.30). A tenant quota still binds when one tenant alone wants more than 4 concurrent GPUs (e.g. tenant bursts), leaving slots idle for that tenant while the other tenant can still use up to its own 4 GPUs. FIFO stays at 0.481-0.697 and PRIORITY at 0.481-0.719 across all lambdas because of head-of-line blocking. Mean job demand is 77.2 GPU-s (59.9 s x ~1.3 GPUs) against 8 GPU-s/s of capacity, so offered load is 0.48 at lambda=0.05 and the cluster approaches saturation for every larger lambda (PRIORITY+BACKFILL gpu_util 0.863-0.940).",
+      "metrics": {
+        "gpu_util_ceiling": 1.0,
+        "quota_gpus_per_tenant": {
+          "A": 4,
+          "B": 4
+        },
+        "priority_backfill_gpu_util_by_lambda": {
+          "0.05": 0.4809,
+          "0.10": 0.8633,
+          "0.15": 0.9284,
+          "0.20": 0.9363,
+          "0.25": 0.9388,
+          "0.30": 0.9404
+        },
+        "fifo_gpu_util_by_lambda": {
+          "0.05": 0.4805,
+          "0.10": 0.6928,
+          "0.15": 0.6958,
+          "0.20": 0.6965,
+          "0.25": 0.697,
+          "0.30": 0.6973
+        },
+        "mean_duration_required_s": 59.88,
+        "mean_gpu_demand_per_job_gpu_s": 77.16,
+        "offered_load_at_lambda_0.05": 0.482
+      }
+    },
+    {
+      "id": "load_scaling",
+      "statement": "Load scaling from lambda=0.05 to lambda=0.30: FIFO mean wait grows 29 s -> 2045 s (+6875.8%) and PRIORITY+BACKFILL 10 s -> 958 s (x94.9); PREEMPT keeps high-priority mean wait at 0.0 s -> 14.3 s. Preemption activity peaks at intermediate load (lambda=0.10: 167 preemptions/run, wasted_ratio 4.44%) and then declines to 80 preemptions/run (wasted_ratio 2.17%) at lambda=0.30, because with a long backlog most running jobs are already high-priority or priority-boosted.",
+      "metrics": {
+        "FIFO_mean_wait": {
+          "0.05": 29.31,
+          "0.30": 2044.66
+        },
+        "PRIORITY+BACKFILL_mean_wait": {
+          "0.05": 10.1,
+          "0.30": 958.46
+        },
+        "PREEMPT_mean_wait_high": {
+          "0.05": 0.05,
+          "0.30": 14.32
+        },
+        "PREEMPT_preemptions": {
+          "0.05": 54.5,
+          "0.30": 80.1
+        },
+        "PREEMPT_peak_preemptions_at_lambda": {
+          "0.10": 166.7
+        },
+        "PREEMPT_wasted_ratio": {
+          "0.05": 0.014905,
+          "0.30": 0.021696
+        }
+      }
+    }
+  ]
+}

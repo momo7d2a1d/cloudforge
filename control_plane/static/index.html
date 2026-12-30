@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>云炼 CloudForge · 大模型训练云服务平台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Ctext x='16' y='21' font-size='13' font-weight='bold' text-anchor='middle' fill='white' font-family='Arial'%3ECF%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- 登录视图 -->
+  <div id="login-view" class="login-wrap hidden">
+    <div class="login-left">
+      <div class="brand-big">
+        <div class="logo-mark logo-mark-lg">CF</div>
+        <div>
+          <div class="brand-name">云炼 CloudForge</div>
+          <div class="brand-sub">大模型训练云服务平台</div>
+        </div>
+      </div>
+      <div class="login-feats">
+        <div class="feat"><span class="feat-dot"></span>只交「基座模型 + 数据集 + 超参」，其余交给平台</div>
+        <div class="feat"><span class="feat-dot"></span>GPU 装箱 + 优先级回填调度，多租户配额隔离</div>
+        <div class="feat"><span class="feat-dot"></span>抢占式任务 + 检查点断点续训，失败不丢进度</div>
+        <div class="feat"><span class="feat-dot"></span>实时 loss 曲线、日志流、按 GPU·秒 透明计费</div>
+      </div>
+      <div class="login-foot">云计算技术及应用 · 课程大作业</div>
+    </div>
+    <div class="login-right">
+      <div class="login-card">
+        <div class="login-tabs">
+          <button id="tab-login" class="login-tab active" type="button">登 录</button>
+          <button id="tab-register" class="login-tab" type="button">注 册</button>
+        </div>
+        <form id="login-form" autocomplete="off">
+          <label class="field">
+            <span>用户名</span>
+            <input id="lf-username" name="username" placeholder="如 fanhaoyu" autocomplete="username">
+          </label>
+          <label class="field">
+            <span>密码</span>
+            <input id="lf-password" name="password" type="password" placeholder="默认 cloudforge" autocomplete="current-password">
+          </label>
+          <label class="field hidden" id="lf-name-field">
+            <span>显示名</span>
+            <input id="lf-display" placeholder="如 樊浩宇">
+          </label>
+          <button class="btn btn-primary btn-block" id="lf-submit" type="submit">登 录</button>
+          <div class="login-hint" id="lf-hint">
+            演示账号：fanhaoyu / wangyuxuan / zhangyihao，密码均为 <code>cloudforge</code>
+          </div>
+          <div class="login-error hidden" id="lf-error"></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主应用 -->
+  <div id="app-shell" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#/dashboard">
+          <div class="logo-mark">CF</div>
+          <div class="brand-text">
+            <div class="brand-name-sm">云炼 CloudForge</div>
+            <div class="brand-sub-sm">大模型训练云服务平台</div>
+          </div>
+        </a>
+        <nav class="nav" id="nav">
+          <a href="#/dashboard" data-nav="dashboard">总览</a>
+          <a href="#/submit" data-nav="submit">提交训练</a>
+          <a href="#/jobs" data-nav="jobs">任务中心</a>
+          <a href="#/data" data-nav="data">数据与模型</a>
+          <a href="#/billing" data-nav="billing">计费</a>
+          <a href="#/cluster" data-nav="cluster">节点</a>
+        </nav>
+        <div class="user-chip">
+          <span class="user-dot"></span>
+          <span id="chip-name">—</span>
+          <span class="chip-balance" id="chip-balance">¥0.00</span>
+          <button class="btn btn-ghost btn-sm" id="btn-logout">退出</button>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="main"></main>
+  </div>
+
+  <div id="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
