@@ -178,7 +178,9 @@ function route() {
 
 /* ------------------------------ 槽位渲染 ------------------------------ */
 function slotsHtml(slots) {
-  if (!slots.length) return `<div class="empty">暂无在线节点（Worker 未注册或已离线）</div>`;
+  if (!slots.length) return `<div class="empty">暂无在线计算节点 — 在装有 Worker 的机器上运行
+    <code style="background:#f1f5f9;border-radius:6px;padding:1px 6px">python worker/agent.py --name gpu-node-1 --gpu-ids GPU-0</code>
+    后，节点与 GPU 槽位会自动注册到这里</div>`;
   return `<div class="slot-grid">${slots.map((s) => {
     if (!s.busy) {
       return `<div class="slot"><div class="slot-head"><span class="slot-name">${esc(s.gpu_id)}</span>
@@ -236,9 +238,17 @@ async function renderDashboard() {
       </div>
     </div>
     <div class="grid cols-5 mb12" id="dash-stats"></div>
+    <div id="dash-guide"></div>
     <div class="grid cols-main-side">
       <div>
-        <div class="card mb12"><div class="card-title">GPU 槽位 <span class="muted">（实时）</span></div><div id="dash-slots"></div></div>
+        <div class="card mb12">
+          <div class="row" style="margin-bottom:10px">
+            <div class="card-title" style="margin:0">GPU 槽位 <span class="muted">（实时）</span></div>
+            <span class="spacer"></span>
+            <div class="ring" id="dash-ring"><div class="ring-inner"><b id="dash-ring-num">0%</b><span>利用率</span></div></div>
+          </div>
+          <div id="dash-slots"></div>
+        </div>
         <div class="card"><div class="card-title">排队队列 <span class="muted">调度顺序 = 优先级降序 → 提交时间升序</span></div><div id="dash-queue"></div></div>
       </div>
       <div>
@@ -265,6 +275,28 @@ async function refreshDashboard() {
     <div class="stat"><div class="stat-label">已完成任务</div><div class="stat-value stat-green">${t.succeeded}</div></div>
     <div class="stat"><div class="stat-label">我的余额</div><div class="stat-value">¥${Number(me.balance).toFixed(2)}</div></div>`;
   $("#dash-slots").innerHTML = slotsHtml(c.slots);
+  // 环形 GPU 利用率
+  const pctG = t.gpus_total ? Math.round((t.gpus_busy / t.gpus_total) * 100) : 0;
+  const ringEl = $("#dash-ring");
+  if (ringEl) { ringEl.style.setProperty("--p", pctG); $("#dash-ring-num").textContent = pctG + "%"; }
+  // 空状态引导 / 无节点提示
+  const guideEl = $("#dash-guide");
+  if (guideEl) {
+    if (t.workers_online === 0 && jobs.length === 0) {
+      guideEl.innerHTML = `<div class="guide">
+        <div class="guide-title">还没有接入计算节点 —— 三步把平台跑起来</div>
+        <div class="guide-sub">平台软件已在运行；接入一个 Worker 节点后，GPU 槽位、调度与训练即就绪。（也可以在「数据与模型」先查看已导入的数据集）</div>
+        <div class="guide-steps">
+          <div class="guide-step"><div class="num">1</div><b>上传或选择数据集</b>到「数据与模型」上传 JSONL（instruction / input / output）</div>
+          <div class="guide-step"><div class="num">2</div><b>提交训练任务</b>选择基座模型、数据集与超参，任务进入调度队列</div>
+          <div class="guide-step"><div class="num">3</div><b>启动 Worker 节点</b><code>python worker/agent.py --name gpu-node-1 --gpu-ids GPU-0 --model-dir D:/models/Qwen</code></div>
+        </div></div>`;
+    } else if (t.workers_online === 0) {
+      guideEl.innerHTML = `<div class="warn-note">当前没有在线 Worker 节点：新提交的任务会停在「排队中」，启动 Worker 后自动调度。</div>`;
+    } else {
+      guideEl.innerHTML = "";
+    }
+  }
   $("#dash-queue").innerHTML = c.queue.length
     ? c.queue.map((j, i) => `<div class="queue-item"><span class="queue-idx">${i + 1}</span>
         <b><a href="#/job/${esc(j.id)}">${esc(j.name)}</a></b> ${prioTag(j.priority)}
@@ -280,10 +312,13 @@ async function refreshDashboard() {
 
 /* ------------------------------ 提交训练 ------------------------------ */
 async function renderSubmit() {
-  const [models, datasets] = await Promise.all([api("/api/models"), api("/api/datasets")]);
+  const [models, datasets, cluster] = await Promise.all([api("/api/models"), api("/api/datasets"), api("/api/cluster")]);
+  const noWorkerNote = cluster.totals.workers_online === 0
+    ? `<div class="warn-note">当前没有在线 Worker 节点：任务提交后会先停在「排队中」，等节点上线后自动调度（可用于演示排队状态）。</div>` : "";
   $("#main").innerHTML = `
     <div class="page-head"><div><h1 class="page-title">提交训练任务</h1>
       <div class="page-sub">只需提供「基座模型 + 数据集 + 超参」，调度、执行、容错、计费由平台完成</div></div></div>
+    ${noWorkerNote}
     <div class="grid cols-main-side">
       <div class="card">
         <form id="job-form" autocomplete="off">
@@ -476,6 +511,7 @@ async function renderJobDetail(jobId) {
       </div>
       <div class="jd-actions" id="jd-actions"></div>
     </div>
+    <div class="stepper" id="jd-steps"></div>
     <div class="grid cols-5 mb12" id="jd-cards"></div>
     <div class="card mb12">
       <div class="card-title">训练损失曲线 <span class="muted" id="jd-chart-sub"></span></div>
@@ -512,6 +548,28 @@ async function refreshJobDetail(jobId) {
 
   $("#jd-status").innerHTML = statusBadge(job.status);
   $("#jd-prio").innerHTML = prioTag(job.priority);
+  // 状态步骤条
+  const stepsEl = $("#jd-steps");
+  if (stepsEl) {
+    const finalLabel = job.status === "SUCCEEDED" ? "已完成" : job.status === "FAILED" ? "失败" : job.status === "CANCELED" ? "已取消" : "完成";
+    const labels = ["已提交", "排队中", "已调度", "训练中", finalLabel];
+    let reach = job.status === "QUEUED" ? 1 : job.status === "SCHEDULED" ? 2 : job.status === "RUNNING" ? 3 : 4;
+    if (job.status === "CANCELED") reach = job.started_at ? 4 : 1;   // 未开始训练即取消：停在排队阶段
+    let sHtml = "";
+    for (let i = 0; i < 5; i++) {
+      let cls = "step";
+      let inner = labels[i];
+      if (i < reach) cls += " done";
+      else if (i === reach) {
+        if (job.status === "SUCCEEDED") cls += " done";
+        else if (job.status === "FAILED") cls += " fail";
+        else if (job.status === "CANCELED") cls += " cancel";
+        else { cls += " active"; inner = `<span class="pulse-dot"></span>${labels[i]}`; }
+      }
+      sHtml += `<div class="${cls}">${inner}</div>`;
+    }
+    stepsEl.innerHTML = sHtml;
+  }
   $("#jd-actions").innerHTML =
     (isActive(job.status) && state.user && state.user.id === job.user_id
       ? `<button class="btn btn-danger btn-sm" id="jd-cancel">取消任务</button>` : "")

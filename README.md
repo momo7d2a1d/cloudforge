@@ -118,5 +118,6 @@ CF_SERVER=http://127.0.0.1:8000 CF_WORKER_NAME=gpu-node-1 CF_GPU_IDS=GPU-0 \
 python tools/test_state_machine.py
 python tools/test_scheduler_unit.py  # 调度器单元测试（9 项断言：不重复抢占 / 配额阻塞不抢占 / 回队取消结算）
 python tools/e2e_local.py --steps 2  # 本地真实训练端到端冒烟（CPU 小步数）
+python tools/seed_demo.py            # 可选：把 docs/evidence 的云端演示数据回放到本地库，本地前端即可浏览 5 个演示任务
 python sim/extra_contrast.py         # 仿真 PREEMPT 与平台配额规则的对照实验
 ```
