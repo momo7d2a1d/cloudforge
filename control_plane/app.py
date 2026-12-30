@@ -777,9 +777,18 @@ def api_health():
 # ==========================================================================
 # 静态前端（单页应用）
 # ==========================================================================
-app.mount("/static", StaticFiles(directory=str(config.CF_STATIC_DIR)), name="static")
+class NoCacheStaticFiles(StaticFiles):
+    """静态资源返回 Cache-Control: no-cache：浏览器每次协商缓存，前端更新后立即生效。"""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/static", NoCacheStaticFiles(directory=str(config.CF_STATIC_DIR)), name="static")
 
 
 @app.get("/")
 def index():
-    return FileResponse(str(config.CF_STATIC_DIR / "index.html"))
+    return FileResponse(str(config.CF_STATIC_DIR / "index.html"), headers={"Cache-Control": "no-cache"})
