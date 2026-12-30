@@ -157,28 +157,32 @@ def schedule_once(conn, now: float = None) -> list:
         running_gpus[job["user_id"]] = running_gpus.get(job["user_id"], 0) + job["gpus"]
 
     # ---- 4. 抢占：高优先级排队任务 ≥ PREEMPT_GAP → 抢占最低优先级的运行中任务 ----
+    # 已发出抢占/取消请求但尚未退出的任务计入「待释放槽位」：同一需求不会被重复抢占
     queued = conn.execute(
         "SELECT * FROM jobs WHERE status='QUEUED' ORDER BY priority DESC, created_at ASC"
     ).fetchall()
     running = conn.execute("SELECT * FROM jobs WHERE status='RUNNING'").fetchall()
+    pending_release = sum(j["gpus"] for j in running if j["preempt_requested"] or j["cancel_requested"])
     for q in queued:
         u = users.get(q["user_id"])
         if u is None or (u["balance"] or 0) <= 0:
             continue
         if running_gpus.get(q["user_id"], 0) + q["gpus"] > u["quota_gpus"]:
             continue  # 被配额阻塞的任务不触发抢占
-        candidates = [j for j in running
-                      if j["gpus"] >= 1 and not j["preempt_requested"] and not j["cancel_requested"]
-                      and q["priority"] - j["priority"] >= config.PREEMPT_GAP
-                      and q["gpus"] <= len(free_slots) + j["gpus"]]
-        if not candidates:
-            continue
-        victim = min(candidates, key=lambda j: (j["priority"], -(j["started_at"] or 0)))
-        conn.execute("UPDATE jobs SET preempt_requested=1 WHERE id=?", (victim["id"],))
-        log_event(conn, victim["id"], "PREEMPT",
-                  f"收到抢占信号：更高优先级任务「{q['name']}」({q['priority']} 级) 到达，本任务 ({victim['priority']} 级) 将保存检查点后让出 GPU")
-        actions.append(f"preempt: {victim['id']} for {q['id']}")
-        break
+        need = q["gpus"] - len(free_slots) - pending_release      # 空闲 + 待释放之后还差多少槽位
+        while need > 0:
+            candidates = [j for j in running
+                          if not j["preempt_requested"] and not j["cancel_requested"]
+                          and q["priority"] - j["priority"] >= config.PREEMPT_GAP]
+            if not candidates:
+                break
+            victim = min(candidates, key=lambda j: (j["priority"], -(j["started_at"] or 0)))
+            conn.execute("UPDATE jobs SET preempt_requested=1 WHERE id=?", (victim["id"],))
+            log_event(conn, victim["id"], "PREEMPT",
+                      f"收到抢占信号：更高优先级任务「{q['name']}」({q['priority']} 级) 到达，本任务 ({victim['priority']} 级) 将保存检查点后让出 GPU")
+            actions.append(f"preempt: {victim['id']} for {q['id']}")
+            pending_release += victim["gpus"]
+            need -= victim["gpus"]
 
     conn.commit()
     return actions
@@ -281,9 +285,16 @@ def cancel_job(conn, job_id: str, user_id: int) -> dict:
         return {"ok": False, "error": "任务已结束"}
     now = time.time()
     if job["status"] == "QUEUED":
-        conn.execute("UPDATE jobs SET status='CANCELED', finished_at=?, preempt_requested=0 WHERE id=?",
+        acc = job["acc_gpu_seconds"] or 0.0
+        conn.execute("UPDATE jobs SET status='CANCELED', finished_at=?, preempt_requested=0, cancel_requested=0 WHERE id=?",
                      (now, job_id))
-        log_event(conn, job_id, "CANCELED", "用户取消（排队中，未消耗 GPU）")
+        if acc > 0:
+            # 被抢占/失联回队的任务已有累计 GPU 用时：取消时照常结算一次
+            job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            cost = _finalize_billing(conn, job, acc, now)
+            log_event(conn, job_id, "CANCELED", f"用户取消（排队中）：按已累计 GPU 用时结算 ¥{cost:.4f}")
+        else:
+            log_event(conn, job_id, "CANCELED", "用户取消（排队中，未消耗 GPU，不扣费）")
         conn.commit()
         return {"ok": True}
     conn.execute("UPDATE jobs SET cancel_requested=1 WHERE id=?", (job_id,))

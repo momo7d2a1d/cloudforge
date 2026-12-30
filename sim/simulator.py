@@ -241,13 +241,20 @@ class _Run:
 
 def simulate(policy: str, jobs: Sequence[Job], n_gpus: int = N_GPUS,
              quotas: Optional[Dict[str, int]] = None,
-             record_timeline: bool = False
+             record_timeline: bool = False,
+             preempt_quota_blocked: bool = False
              ) -> Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]:
     """Discrete-event simulation of one (policy, workload) run.
 
     Returns ``(metrics, timeline)`` where ``timeline`` is a list of executed
     job segments (``None`` unless ``record_timeline`` is True).  The input
     ``jobs`` are not mutated.
+
+    ``preempt_quota_blocked`` (default False, original PREEMPT semantics):
+    when True, a queued job blocked by its tenant quota is never allowed to
+    preempt running jobs (it is only skipped) -- this aligns the simulated
+    PREEMPT rule with the real platform scheduler (scheduler.py skips
+    quota-blocked jobs in the preemption loop).  Used by extra_contrast.py.
     """
     if policy not in POLICIES:
         raise ValueError(f'unknown policy: {policy!r}')
@@ -473,6 +480,9 @@ def simulate(policy: str, jobs: Sequence[Job], n_gpus: int = N_GPUS,
         """
         free = len(free_slots)
         used_t = tenant_used[q.tenant]
+        if preempt_quota_blocked and used_t + q.gpus > quotas[q.tenant]:
+            # 对齐平台规则：被配额阻塞的排队任务不触发抢占（只跳过，等待配额自然释放）
+            return None
         eligible = sorted(
             (r for r in running.values()
              if q.priority - r.job.priority >= PREEMPT_PRIORITY_GAP),

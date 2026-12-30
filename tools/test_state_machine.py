@@ -1,5 +1,11 @@
 # -*- coding: utf-8 -*-
-"""状态机端到端测试（伪 worker，不真正训练）：验证调度/配额/抢占/失联/续训/计费全链路。"""
+"""状态机端到端测试（伪 worker，不真正训练）：验证调度/配额/抢占/失联/续训/计费/取消全链路。
+
+请对「独立的测试实例」运行（会用掉固定账号与演示数据），例如在临时数据目录起服务：
+    CF_DATA_DIR=$(mktemp -d) python -m uvicorn control_plane.app:app --port 8000
+看门狗等待时长取自 Worker 注册响应返回的 heartbeat_timeout（默认 20s 也可通过），
+无需修改服务端配置；不要在已有正式数据的实例上运行本脚本。
+"""
 import io
 import json
 import sys
@@ -66,6 +72,7 @@ def main():
     r = requests.post(f"{BASE}/api/workers/register", headers=SEC,
                       json={"name": "test-w1", "hostname": "devbox", "gpu_ids": ["GPU-0"]})
     check("worker register", r.status_code == 200)
+    hb_timeout = float(r.json().get("heartbeat_timeout", 20))   # 按服务端配置动态等待，不写死秒数
     hb = requests.post(f"{BASE}/api/workers/test-w1/heartbeat", headers=SEC, json={"job_id": None}).json()
     check("heartbeat empty", hb["assigned"] == [] and hb["interrupts"] == [])
 
@@ -156,8 +163,8 @@ def main():
     check("checkpoint_latest returns zip", r.status_code == 200 and b"checkpoint-10" in r.content)
 
     # simulate worker death: register w2 (same physical slot) and wait > timeout
-    print("  ... 等待心跳超时（约 9s 模拟节点失联）")
-    time.sleep(9.5)
+    print(f"  ... 等待心跳超时（{hb_timeout:.0f}s + 1.5s，模拟节点失联）")
+    time.sleep(hb_timeout + 1.5)
     requests.post(f"{BASE}/api/workers/register", headers=SEC,
                   json={"name": "test-w2", "hostname": "devbox2", "gpu_ids": ["GPU-0"]})
     d1 = job_detail(h_fan, j1["id"])
@@ -218,6 +225,32 @@ def main():
     check("cluster: 1 slot busy by job5", c["totals"]["gpus_total"] == 1 and c["totals"]["gpus_busy"] == 1,
           str(c["totals"]))
     check("cluster: 1 worker online (w1 lost, w2 alive)", c["totals"]["workers_online"] == 1, str(c["totals"]))
+
+    # 14. 回队后再取消的计费（回归）：job5 在 w2 上运行过一段时间 → 被 job8 抢占回队 → 取消应结算累计 GPU 秒
+    requests.post(f"{BASE}/api/workers/test-w2/heartbeat", headers=SEC, json={"job_id": None})
+    requests.post(f"{BASE}/api/workers/test-w2/started", headers=SEC, json={"job_id": j5["id"]})
+    time.sleep(1.2)
+    r = requests.post(f"{BASE}/api/jobs", headers=h_zhang, json={
+        "name": "job8-抢占者", "base_model": "Qwen3.5-0.8B", "dataset_id": ds_id, "priority": 9,
+        "config": {"epochs": 1, "batch_size": 4, "grad_accum": 2}})
+    j8 = r.json()
+    d5 = job_detail(h_fan, j5["id"])
+    check("job5 preempt_requested by job8", d5["preempt_requested"] is True)
+    requests.post(f"{BASE}/api/workers/test-w2/stop", headers=SEC, json={
+        "job_id": j5["id"], "outcome": "preempted", "step": 0, "message": "preempted"})
+    d5 = job_detail(h_fan, j5["id"])
+    check("job5 requeued with acc_gpu_seconds>0", d5["status"] == "QUEUED" and d5["acc_gpu_seconds"] > 0,
+          f"{d5['status']} acc={d5['acc_gpu_seconds']}")
+    bal_before = requests.get(f"{BASE}/api/me", headers=h_fan).json()["balance"]
+    r = requests.post(f"{BASE}/api/jobs/{j5['id']}/cancel", headers=h_fan).json()
+    d5 = job_detail(h_fan, j5["id"])
+    bal_after = requests.get(f"{BASE}/api/me", headers=h_fan).json()["balance"]
+    check("cancel requeued job → CANCELED", r.get("ok") is True and d5["status"] == "CANCELED", d5["status"])
+    check("cancel requeued job → billed by accumulated gpu seconds",
+          d5["cost_yuan"] > 0 and bal_after < bal_before, f"cost={d5['cost_yuan']} bal {bal_before}->{bal_after}")
+    evs5 = requests.get(f"{BASE}/api/jobs/{j5['id']}/events", headers=h_fan).json()
+    check("cancel event mentions settlement", any(e["type"] == "CANCELED" and "按已累计 GPU 用时结算" in (e["message"] or "") for e in evs5),
+          str(evs5[-1])[:120])
 
     print(f"\n===== RESULT: {ok_cnt} passed, {fail_cnt} failed =====")
     sys.exit(0 if fail_cnt == 0 else 1)

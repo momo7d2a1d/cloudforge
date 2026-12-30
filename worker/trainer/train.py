@@ -157,6 +157,7 @@ def main():
     # ---------------- 断点续训：恢复适配器权重 / 优化器 / 学习率调度 / 步数 ----------------
     start_step = 0
     elapsed_prev = 0.0
+    tokens_prev = 0
     if args.resume and os.path.isdir(args.resume):
         sd = torch.load(os.path.join(args.resume, "adapter", "adapter_state.pt"), map_location=device, weights_only=True)
         set_peft_model_state_dict(model, sd)
@@ -166,7 +167,9 @@ def main():
             st = json.load(f)
         start_step = int(st.get("step", 0))
         elapsed_prev = float(st.get("elapsed", 0.0))
-        emit("INFO", text=f"从检查点恢复：adapter + optimizer + scheduler，起始步 = {start_step}/{total_steps}")
+        tokens_prev = int(st.get("tokens", 0))
+        emit("INFO", text=f"从检查点恢复：adapter + optimizer + scheduler，起始步 = {start_step}/{total_steps}，"
+                          f"此前累计 {tokens_prev} tokens / {elapsed_prev:.1f}s")
 
     pad_id = tok.pad_token_id
 
@@ -185,6 +188,7 @@ def main():
     last_loss = None
     losses = []
     last_ckpt_step = start_step
+    tokens_seen = 0
 
     def save_ckpt(step: int, elapsed: float):
         nonlocal last_ckpt_step
@@ -195,14 +199,14 @@ def main():
         torch.save(opt.state_dict(), os.path.join(d, "optimizer.pt"))
         torch.save(sched.state_dict(), os.path.join(d, "scheduler.pt"))
         with open(os.path.join(d, "state.json"), "w", encoding="utf-8") as f:
-            json.dump({"step": step, "elapsed": round(elapsed, 2), "loss": last_loss}, f)
+            json.dump({"step": step, "elapsed": round(elapsed, 2), "loss": last_loss,
+                       "tokens": int(tokens_prev + tokens_seen)}, f)
         last_ckpt_step = step
         emit("CHECKPOINT", {"step": step, "path": d})
 
     # ---------------- 训练主循环 ----------------
     model.train()
     t_start = time.time()
-    tokens_seen = 0
     log_every = int(cfg.get("log_every", 1))
     save_every = int(cfg.get("save_every", 20))
     max_gn = float(cfg.get("max_grad_norm", 1.0))
@@ -250,7 +254,8 @@ def main():
             save_ckpt(completed, elapsed)
 
     # ---------------- 收尾：最终适配器 / 结果 / 生成样例对比 ----------------
-    elapsed = elapsed_prev + (time.time() - t_start)
+    seg_elapsed = max(time.time() - t_start, 1e-6)   # 本次执行（恢复后阶段）用时
+    elapsed = elapsed_prev + seg_elapsed             # 全生命周期累计用时
     final_loss = sum(losses[-20:]) / len(losses[-20:]) if losses else None
 
     ad = os.path.join(args.out_dir, "adapter")
@@ -287,8 +292,11 @@ def main():
         "job_id": args.job_id, "steps": total_steps, "start_step": start_step,
         "final_loss": round(final_loss, 5) if final_loss is not None else None,
         "min_loss": round(min(losses), 5) if losses else None,
-        "elapsed_s": round(elapsed, 2), "tokens_seen": int(tokens_seen),
-        "avg_tokens_per_sec": round(tokens_seen / max(elapsed, 1e-6), 1),
+        "elapsed_s": round(seg_elapsed, 2),                    # 本次执行（恢复后阶段）用时
+        "elapsed_total_s": round(elapsed, 2),                  # 含历史各段的累计用时
+        "tokens_seen": int(tokens_seen),                       # 本次执行处理的 token 数
+        "tokens_total": int(tokens_prev + tokens_seen),        # 全生命周期累计 token 数
+        "avg_tokens_per_sec": round(tokens_seen / seg_elapsed, 1),  # 仅恢复后阶段口径（分子分母同段）
         "trainable_params": trainable, "total_params": total_p, "device": device, "dtype": str(dtype),
     }
     with open(os.path.join(args.out_dir, "result.json"), "w", encoding="utf-8") as f:

@@ -1,0 +1,146 @@
+{
+  "desc": "PREEMPT alignment with platform quota-skip rule (review follow-up)",
+  "lam": 0.2,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "rows": [
+    {
+      "preemptions": 0,
+      "preemptions_std": 0.0,
+      "mean_wait_high": 276.89,
+      "mean_wait_high_std": 108.81,
+      "mean_wait": 695.29,
+      "mean_wait_std": 135.94,
+      "wasted_ratio": 0.0,
+      "wasted_ratio_std": 0.0,
+      "label": "A 原仿真 PRIORITY+BACKFILL（配额 4+4）",
+      "policy": "PRIORITY+BACKFILL",
+      "quotas": {
+        "A": 4,
+        "B": 4
+      },
+      "preempt_quota_blocked": false,
+      "lam": 0.2,
+      "n_gpus": 8,
+      "n_jobs": 400,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "preemptions": 113.7,
+      "preemptions_std": 15.1,
+      "mean_wait_high": 6.79,
+      "mean_wait_high_std": 3.93,
+      "mean_wait": 869.13,
+      "mean_wait_std": 173.58,
+      "wasted_ratio": 0.0311,
+      "wasted_ratio_std": 0.0059,
+      "label": "B 原仿真 PREEMPT（配额 4+4，含租户内抢占）",
+      "policy": "PREEMPT",
+      "quotas": {
+        "A": 4,
+        "B": 4
+      },
+      "preempt_quota_blocked": false,
+      "lam": 0.2,
+      "n_gpus": 8,
+      "n_jobs": 400,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "preemptions": 0,
+      "preemptions_std": 0.0,
+      "mean_wait_high": 276.89,
+      "mean_wait_high_std": 108.81,
+      "mean_wait": 695.29,
+      "mean_wait_std": 135.94,
+      "wasted_ratio": 0.0,
+      "wasted_ratio_std": 0.0,
+      "label": "C PREEMPT + 对齐平台配额判断（配额 4+4）",
+      "policy": "PREEMPT",
+      "quotas": {
+        "A": 4,
+        "B": 4
+      },
+      "preempt_quota_blocked": true,
+      "lam": 0.2,
+      "n_gpus": 8,
+      "n_jobs": 400,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "preemptions": 80.9,
+      "preemptions_std": 6.69,
+      "mean_wait_high": 5.12,
+      "mean_wait_high_std": 1.76,
+      "mean_wait": 849.97,
+      "mean_wait_std": 174.99,
+      "wasted_ratio": 0.0211,
+      "wasted_ratio_std": 0.0031,
+      "label": "D 对齐规则 + 放宽配额（6+6，槽位可占满）",
+      "policy": "PREEMPT",
+      "quotas": {
+        "A": 6,
+        "B": 6
+      },
+      "preempt_quota_blocked": true,
+      "lam": 0.2,
+      "n_gpus": 8,
+      "n_jobs": 400,
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    }
+  ]
+}

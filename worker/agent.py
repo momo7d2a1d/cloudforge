@@ -189,26 +189,48 @@ class Worker:
             if os.path.exists(flag) and not self._interrupt_actions.get(job_id):
                 os.remove(flag)
 
-            # 1) 拉取最新检查点（断点续训）
+            # 1) 拉取最新检查点（断点续训）：404 = 无历史检查点（全新训练）；
+            #    网络/服务异常重试 3 次；仍失败且任务此前已有进度时中止本次执行，
+            #    避免静默从头重算（重复计费）
             resume_dir = ""
-            try:
-                r = self.sess.get(f"{self.server}/api/workers/{self.wid}/jobs/{job_id}/checkpoint_latest",
-                                  headers=self.hdr, timeout=60)
-                if r.status_code == 200 and r.content:
-                    zpath = os.path.join(jdir, "resume.zip")
-                    with open(zpath, "wb") as f:
-                        f.write(r.content)
-                    ck = os.path.join(jdir, "resume_ckpt")
-                    os.makedirs(ck, exist_ok=True)
-                    with zipfile.ZipFile(zpath) as z:
-                        z.extractall(ck)
-                    for root, _dirs, files in os.walk(ck):
-                        if "state.json" in files:
-                            resume_dir = root
-                            break
-                    self.log(f"检测到历史检查点，将断点续训：{resume_dir or '(未找到有效检查点)'}")
-            except Exception as e:
-                self.log(f"拉取检查点失败（按从头训练处理）: {e!r}")
+            prev_step = int(payload.get("current_step") or 0)
+            fetch_err = ""
+            for attempt in range(3):
+                try:
+                    r = self.sess.get(f"{self.server}/api/workers/{self.wid}/jobs/{job_id}/checkpoint_latest",
+                                      headers=self.hdr, timeout=60)
+                    if r.status_code == 404:
+                        break
+                    r.raise_for_status()
+                    if r.content:
+                        zpath = os.path.join(jdir, "resume.zip")
+                        with open(zpath, "wb") as f:
+                            f.write(r.content)
+                        ck = os.path.join(jdir, "resume_ckpt")
+                        os.makedirs(ck, exist_ok=True)
+                        with zipfile.ZipFile(zpath) as z:
+                            z.extractall(ck)
+                        for root, _dirs, files in os.walk(ck):
+                            if "state.json" in files:
+                                resume_dir = root
+                                break
+                        if resume_dir:
+                            self.log(f"检测到历史检查点，将断点续训：{resume_dir}")
+                        else:
+                            fetch_err = "checkpoint zip 中未找到 state.json"
+                    break
+                except Exception as e:
+                    fetch_err = repr(e)
+                    self.log(f"拉取检查点失败（第 {attempt + 1}/3 次）: {e!r}")
+                    time.sleep(2)
+            if prev_step > 0 and not resume_dir:
+                msg = (f"无法拉取历史检查点（此前进度 {prev_step} 步）：{fetch_err[:200]}；"
+                       f"中止本次执行以避免从头重算")
+                self.log(msg)
+                self.sess.post(f"{self.server}/api/workers/{self.wid}/stop", json={
+                    "job_id": job_id, "outcome": "failed", "step": prev_step, "message": msg},
+                    headers=self.hdr, timeout=30)
+                return
 
             # 2) 下载数据集
             ds_path = os.path.join(jdir, "dataset.jsonl")
@@ -307,13 +329,30 @@ class Worker:
                                     z.write(f3, os.path.join(fn, os.path.relpath(f3, fp)))
                         elif os.path.isfile(fp):
                             z.write(fp, fn)
-                with open(zpath, "rb") as f:
-                    r = self.sess.post(f"{self.server}/api/workers/{self.wid}/artifact",
-                                       params={"job_id": job_id,
-                                               "final_loss": result.get("final_loss"),
-                                               "tokens_per_sec": result.get("avg_tokens_per_sec")},
-                                       data=f, headers=self.hdr, timeout=300)
-                self.log(f"产物上传 HTTP {r.status_code} ({os.path.getsize(zpath) / 1048576.0:.1f} MB)")
+                art_ok = False
+                for attempt in range(3):
+                    try:
+                        with open(zpath, "rb") as f:
+                            r = self.sess.post(f"{self.server}/api/workers/{self.wid}/artifact",
+                                               params={"job_id": job_id,
+                                                       "final_loss": result.get("final_loss"),
+                                                       "tokens_per_sec": result.get("avg_tokens_per_sec")},
+                                               data=f, headers=self.hdr, timeout=300)
+                        if r.status_code == 200 and r.json().get("ok"):
+                            art_ok = True
+                            break
+                        self.log(f"产物上传未获确认（第 {attempt + 1}/3 次）：HTTP {r.status_code} {r.text[:120]}")
+                    except Exception as e:
+                        self.log(f"产物上传异常（第 {attempt + 1}/3 次）: {e!r}")
+                    time.sleep(2)
+                if not art_ok:
+                    self.sess.post(f"{self.server}/api/workers/{self.wid}/stop", json={
+                        "job_id": job_id, "outcome": "failed", "step": int(result.get("steps", last_step)),
+                        "message": "训练完成但产物上传未获服务端确认（重试 3 次失败），标记失败以便重跑",
+                    }, headers=self.hdr, timeout=30)
+                    self.log(f"任务 {job_id} 产物上传失败，已上报 failed")
+                    return
+                self.log(f"产物上传已确认 HTTP 200 ({os.path.getsize(zpath) / 1048576.0:.1f} MB)")
                 self.sess.post(f"{self.server}/api/workers/{self.wid}/stop", json={
                     "job_id": job_id, "outcome": "succeeded",
                     "step": int(result.get("steps", last_step)),

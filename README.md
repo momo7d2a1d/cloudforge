@@ -3,7 +3,7 @@
 > 云计算技术及应用 课程大作业（Pro max 版：大模型训练云服务化）
 > 三人课程小组
 
-用户只需提交「基座模型 + 数据集 + 超参」，平台包办 **GPU 调度、容器化训练、断点续训、实时监控与按 GPU·秒计费** —— 把大模型微调训练变成像提交云任务一样简单。
+用户只需提交「基座模型 + 数据集 + 超参」，平台包办 **GPU 调度、隔离执行（独立训练子进程）、断点续训、实时监控与按 GPU·秒计费** —— 把大模型微调训练变成像提交云任务一样简单。
 
 ## 交付物导航（docs/）
 
@@ -11,7 +11,7 @@
 |---|---|
 | `docs/云计算技术及应用-大作业报告-云炼CloudForge.docx / .pdf` | 文字版报告（28 页，严格按课件四节结构 + 附录） |
 | `docs/云炼CloudForge-汇报PPT.pptx` | 汇报 PPT（14 页，含每页演讲者备注） |
-| `docs/幻灯片讲稿.md` | 逐页讲稿（约 7.5 分钟）+ 录制小贴士 |
+| `docs/幻灯片讲稿.md` | 逐页讲稿（逐页预估合计约 8 分 45 秒）+ 录制小贴士 |
 | `docs/screenshots/` | 云端真机演示截图 15 张（基线 / 抢占 / 故障恢复 / 全站页面） |
 | `docs/evidence/` | 演示证据存档（任务详情 / 事件时间线 / 指标 CSV / 账单 JSON） |
 | `docs/assets/arch.png · state.png` | 总体架构图、任务状态机图（HTML/SVG 源在同目录） |
@@ -22,17 +22,18 @@
 | 模块 | 能力 |
 |---|---|
 | 接入层 | Web 控制台（单页应用）+ REST API：注册登录 / 提交任务 / 实时 loss 曲线与日志 / 产物下载 |
-| 控制面 | 任务状态机（QUEUED → SCHEDULED → RUNNING → 终态）；**优先级 + 配额约束 + 回填（Backfill）调度**；**抢占式任务**；多租户配额；按 GPU·秒 计费 |
-| 数据面 | MinIO 对象存储（S3 兼容）四桶：`datasets` / `models` / `checkpoints` / `artifacts`；SQLite 元数据库；检查点滚动保留最近 2 个 |
+| 控制面 | 任务状态机（QUEUED → SCHEDULED → RUNNING → 终态）；**优先级 + 配额约束 + 回填（Backfill）调度**；**抢占式任务**（跨租户单卡槽位竞争）；多租户账号与配额；按 GPU·秒 计费 |
+| 数据面 | S3 兼容对象存储四桶：`datasets` / `models` / `checkpoints` / `artifacts`（存储抽象支持 MinIO / moto S3 server / 本地目录；云端演示用 moto，docker-compose 为 MinIO）；SQLite 元数据库；检查点滚动保留最近 2 个 |
 | 执行面 | Worker Agent：注册 / 心跳 / 领任务 / 拉检查点断点续训 / 拉起训练子进程 / 流式上报指标 / 上传检查点与产物 |
-| 训练引擎 | Qwen3.5-0.8B + LoRA 微调（transformers + peft）；仅对 assistant 回复计 loss；周期保存「适配器 + 优化器 + 调度器 + 步数」完整检查点 |
-| 容错 | 节点心跳超时 → 看门狗任务回队 → 自动重新调度 → 从最新检查点续训；高优先级抢占低 3 级任务同样优雅保存检查点后让出 GPU |
+| 训练引擎 | Qwen3.5-0.8B + LoRA 微调（transformers + peft）；仅对 assistant 回复计 loss；周期保存「适配器 + 优化器 + 调度器 + 步数 + 累计 token」检查点 |
+| 容错 | 主 Worker 心跳超时 → 看门狗任务回队 → 自动重新调度 → 备用 Worker 从最近检查点续训（演示为同主机同 GPU 的进程级失联接管）；高优先级抢占低 3 级任务同样优雅保存检查点后让出 GPU |
+| 权限边界 | 演示环境为共享只读面板（任务 / 指标 / 日志登录可见）；取消任务、数据集与适配器下载按所有者校验；配额与余额按租户独立 |
 | 可观测 | 实时 loss / lr / grad_norm / tokens/s 指标流；日志流；任务生命周期时间线事件 |
 
 ## 方法论文档
 
 - 核心算法伪代码：调度（看门狗 → 优先级回填放置 → 抢占 → 结算）见 `control_plane/scheduler.py` 文件头
-- 调度仿真实验：`sim/`（5 种策略 × 6 档负载 × 10 种子），结果与图表在 `sim/results/`
+- 调度仿真实验：`sim/`（5 种策略 × 6 档负载 × 10 种子），结果与图表在 `sim/results/`；`sim/extra_contrast.py` 为「PREEMPT 与平台配额规则对齐」的对照实验（评审回归）
 - 报告与 PPT：`docs/`
 
 ## 目录结构
@@ -52,7 +53,8 @@ cloudforge/
 ├── sim/                      # 调度算法离散事件仿真实验
 │   ├── simulator.py
 │   ├── run_experiments.py
-│   └── results/              # 汇总 CSV / 图表 PNG / key_findings.json
+│   ├── extra_contrast.py     # PREEMPT 配额规则对齐对照（评审回归）
+│   └── results/              # 汇总 CSV / 图表 PNG / key_findings.json / extra_contrast.json
 ├── data/                     # 微调数据集（cloud_qa.jsonl，200 条云计算问答）
 ├── deploy/                   # 部署脚本（docker / AutoDL）
 ├── tools/                    # 测试脚本（状态机测试 / 本地 E2E）
@@ -111,6 +113,10 @@ CF_SERVER=http://127.0.0.1:8000 CF_WORKER_NAME=gpu-node-1 CF_GPU_IDS=GPU-0 \
 ## 测试
 
 ```bash
-python tools/test_state_machine.py   # 状态机全链路测试（48 项断言，伪 worker）
+# 状态机全链路测试（53 项断言，伪 worker）——请对独立的测试实例运行（默认心跳超时 20s 亦可）：
+#   CF_DATA_DIR=$(mktemp -d) python -m uvicorn control_plane.app:app --port 8000
+python tools/test_state_machine.py
+python tools/test_scheduler_unit.py  # 调度器单元测试（9 项断言：不重复抢占 / 配额阻塞不抢占 / 回队取消结算）
 python tools/e2e_local.py --steps 2  # 本地真实训练端到端冒烟（CPU 小步数）
+python sim/extra_contrast.py         # 仿真 PREEMPT 与平台配额规则的对照实验
 ```

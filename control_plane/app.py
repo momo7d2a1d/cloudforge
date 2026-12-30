@@ -222,9 +222,9 @@ def api_models():
 def api_datasets(request: Request):
     conn = get_conn()
     try:
-        _auth(request, conn)
+        u = _auth(request, conn)
         rows = conn.execute("SELECT * FROM datasets ORDER BY created_at DESC").fetchall()
-        return [_dataset_public(conn, r) for r in rows]
+        return [dict(_dataset_public(conn, r), mine=(r["user_id"] == u["id"])) for r in rows]
     finally:
         conn.close()
 
@@ -271,11 +271,13 @@ async def api_dataset_upload(request: Request, name: str = Form(...), file: Uplo
 def api_dataset_download(ds_id: str, request: Request):
     conn = get_conn()
     try:
-        if request.headers.get("x-worker-secret") != config.WORKER_SECRET:
-            _auth(request, conn)
+        is_worker = request.headers.get("x-worker-secret") == config.WORKER_SECRET
+        user = None if is_worker else _auth(request, conn)
         row = conn.execute("SELECT * FROM datasets WHERE id=?", (ds_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "数据集不存在")
+        if not is_worker and row["user_id"] != user["id"]:
+            raise HTTPException(403, "只有数据集所有者可以下载该数据集（演示环境任务面板共享只读，下载按所有者校验）")
         data = get_storage().get_bytes("datasets", row["object_key"])
         return Response(content=data, media_type="application/jsonl",
                         headers={"Content-Disposition": f'attachment; filename="{row["object_key"]}"'})
@@ -450,8 +452,10 @@ def api_job_cancel(job_id: str, request: Request):
 def api_job_artifact(job_id: str, request: Request):
     conn = get_conn()
     try:
-        _auth(request, conn)
+        u = _auth(request, conn)
         row = _get_job_or_404(conn, job_id)
+        if row["user_id"] != u["id"]:
+            raise HTTPException(403, "只有任务所有者可以下载该任务的适配器产物")
         if not row["artifact_key"]:
             raise HTTPException(404, "产物尚未生成")
         data = get_storage().get_bytes("artifacts", row["artifact_key"])

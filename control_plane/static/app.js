@@ -515,7 +515,8 @@ async function refreshJobDetail(jobId) {
   $("#jd-actions").innerHTML =
     (isActive(job.status) && state.user && state.user.id === job.user_id
       ? `<button class="btn btn-danger btn-sm" id="jd-cancel">取消任务</button>` : "")
-    + (job.has_artifact ? `<button class="btn btn-green btn-sm" id="jd-download">下载 LoRA 适配器 (${fmtBytes(job.artifact_size)})</button>` : "");
+    + (job.has_artifact && state.user && state.user.id === job.user_id
+      ? `<button class="btn btn-green btn-sm" id="jd-download">下载 LoRA 适配器 (${fmtBytes(job.artifact_size)})</button>` : "");
   const cancelBtn = $("#jd-cancel");
   if (cancelBtn) cancelBtn.addEventListener("click", async () => {
     try { await api(`/api/jobs/${jobId}/cancel`, { method: "POST" }); toast("已提交取消请求"); } catch (e) { toast(e.message, "err"); }
@@ -602,7 +603,7 @@ async function renderData() {
           <tbody>${datasets.length ? datasets.map((d) => `<tr>
             <td><b>${esc(d.name)}</b></td><td class="mono">${esc(d.id)}</td><td>${d.num_rows}</td><td>${fmtBytes(d.size_bytes)}</td>
             <td>${esc(d.owner)}</td><td class="mono">${fmtTime(d.created_at)}</td>
-            <td><button class="btn btn-ghost btn-sm" data-dl="${esc(d.id)}" data-name="${esc(d.name)}">下载</button></td></tr>`).join("")
+            <td>${d.mine ? `<button class="btn btn-ghost btn-sm" data-dl="${esc(d.id)}" data-name="${esc(d.name)}">下载</button>` : `<span class="muted" style="font-size:12px">仅所有者可下载</span>`}</td></tr>`).join("")
             : `<tr><td colspan="7"><div class="empty">还没有数据集，右侧上传第一个</div></td></tr>`}</tbody></table></div></div>
         <div class="card"><div class="card-title">模型目录</div>
           <div class="grid cols-2">${models.map((m) => `<div class="slot">
