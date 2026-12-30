@@ -198,7 +198,7 @@ def start_job(conn, worker_id: str, job_id: str) -> dict:
     now = time.time()
     if job["started_at"]:
         log_event(conn, job_id, "STARTED",
-                  f"节点 {worker_id} 从第 {job['current_step']} 步检查点断点续训（第 {job['resume_count']} 次恢复）")
+                  f"节点 {worker_id} 断点续训（第 {job['resume_count']} 次恢复）：此前已训练至第 {job['current_step']} 步，从最新检查点继续")
     else:
         log_event(conn, job_id, "STARTED", f"节点 {worker_id} 开始执行训练")
     conn.execute(

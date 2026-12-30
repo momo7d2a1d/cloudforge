@@ -118,9 +118,8 @@ class Worker:
         with self._buf_lock:
             self._metrics_buf.append(m)
 
-    def _flush_loop(self, job_id: str):
-        while not self.stop_event.is_set():
-            time.sleep(1.5)
+    def _flush_loop(self, job_id: str, stop_evt: threading.Event):
+        while not stop_evt.wait(1.5) and not self.stop_event.is_set():
             self._flush_once(job_id)
 
     def _flush_once(self, job_id: str):
@@ -132,9 +131,12 @@ class Worker:
         if not metrics and not logs:
             return
         try:
-            self.sess.post(f"{self.server}/api/workers/{self.wid}/progress",
-                           json={"job_id": job_id, "metrics": metrics, "logs": logs},
-                           headers=self.hdr, timeout=30)
+            r = self.sess.post(f"{self.server}/api/workers/{self.wid}/progress",
+                               json={"job_id": job_id, "metrics": metrics, "logs": logs},
+                               headers=self.hdr, timeout=30)
+            if r.status_code != 200 or (r.headers.get("content-type", "").startswith("application/json")
+                                        and r.json().get("ok") is False):
+                self.log(f"上报被拒绝 job={job_id}: HTTP {r.status_code} {r.text[:150]}")
         except Exception as e:
             self.log(f"上报进度失败: {e!r}")
 
@@ -176,6 +178,8 @@ class Worker:
         started_ok = False
         pending_uploads = []
         last_step = 0
+        stop_flush = threading.Event()
+        flusher = None
         try:
             jdir = os.path.join(self.work_dir, "jobs", job_id)
             if os.path.isdir(jdir):
@@ -244,7 +248,7 @@ class Worker:
             self.log(f"启动训练子进程: {self.trainer} (base={base_model_path}, resume={bool(resume_dir)})")
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     encoding="utf-8", errors="replace", env=env, bufsize=1)
-            flusher = threading.Thread(target=self._flush_loop, args=(job_id,), daemon=True)
+            flusher = threading.Thread(target=self._flush_loop, args=(job_id, stop_flush), daemon=True)
             flusher.start()
 
             for line in proc.stdout:
@@ -273,7 +277,9 @@ class Worker:
                 else:
                     self._buf_log(line)
             code = proc.wait()
-            time.sleep(0.3)  # 让 flusher 收尾
+            stop_flush.set()
+            if flusher is not None:
+                flusher.join(timeout=5)
             self._flush_once(job_id)
 
             # 等待所有检查点上传完成（保证抢占/续训时对象存储里是最新的）
@@ -342,6 +348,7 @@ class Worker:
                 except Exception:
                     pass
         finally:
+            stop_flush.set()
             try:
                 fp = self.flag_path(job_id)
                 if os.path.exists(fp):

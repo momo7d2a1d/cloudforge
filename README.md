@@ -5,6 +5,18 @@
 
 用户只需提交「基座模型 + 数据集 + 超参」，平台包办 **GPU 调度、容器化训练、断点续训、实时监控与按 GPU·秒计费** —— 把大模型微调训练变成像提交云任务一样简单。
 
+## 交付物导航（docs/）
+
+| 文件 | 说明 |
+|---|---|
+| `docs/云计算技术及应用-大作业报告-云炼CloudForge.docx / .pdf` | 文字版报告（28 页，严格按课件四节结构 + 附录） |
+| `docs/云炼CloudForge-汇报PPT.pptx` | 汇报 PPT（14 页，含每页演讲者备注） |
+| `docs/幻灯片讲稿.md` | 逐页讲稿（约 7.5 分钟）+ 录制小贴士 |
+| `docs/screenshots/` | 云端真机演示截图 15 张（基线 / 抢占 / 故障恢复 / 全站页面） |
+| `docs/evidence/` | 演示证据存档（任务详情 / 事件时间线 / 指标 CSV / 账单 JSON） |
+| `docs/assets/arch.png · state.png` | 总体架构图、任务状态机图（HTML/SVG 源在同目录） |
+| `sim/results/` | 调度仿真结果（summary_agg.csv / key_findings.json / 3 张图） |
+
 ## 功能总览
 
 | 模块 | 能力 |
