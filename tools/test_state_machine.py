@@ -1,20 +1,21 @@
 # -*- coding: utf-8 -*-
 """状态机端到端测试（伪 worker，不真正训练）：验证调度/配额/抢占/失联/续训/计费/取消全链路。
 
-请对「独立的测试实例」运行（会用掉固定账号与演示数据），例如在临时数据目录起服务：
+请对「独立的测试实例」运行（端口可用环境变量 CF_BASE 指定，如 CF_BASE=http://127.0.0.1:8100）（会用掉固定账号与演示数据），例如在临时数据目录起服务：
     CF_DATA_DIR=$(mktemp -d) python -m uvicorn control_plane.app:app --port 8000
 看门狗等待时长取自 Worker 注册响应返回的 heartbeat_timeout（默认 20s 也可通过），
 无需修改服务端配置；不要在已有正式数据的实例上运行本脚本。
 """
 import io
 import json
+import os
 import sys
 import time
 import zipfile
 
 import requests
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("CF_BASE", "http://127.0.0.1:8000")
 SEC = {"X-Worker-Secret": "cloudforge-worker"}
 ok_cnt = 0
 fail_cnt = 0

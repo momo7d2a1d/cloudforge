@@ -266,7 +266,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .ring-inner { width: 54px; height: 54px; border-radius: 50%; background: #fff;
   display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
 .ring-inner b { font-size: 13.5px; color: var(--ink); }
-.ring-inner span { font-size: 9px; color: var(--ink-3); }
+.ring-inner span { font-size: 8px; color: var(--ink-3); }
 
 .guide { border: 1px dashed #c7d2fe; background: #fafbff; border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
 .guide-title { font-weight: 800; font-size: 15px; margin-bottom: 4px; }

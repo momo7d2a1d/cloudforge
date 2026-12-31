@@ -157,22 +157,28 @@ def schedule_once(conn, now: float = None) -> list:
         running_gpus[job["user_id"]] = running_gpus.get(job["user_id"], 0) + job["gpus"]
 
     # ---- 4. 抢占：高优先级排队任务 ≥ PREEMPT_GAP → 抢占最低优先级的运行中任务 ----
-    # 已发出抢占/取消请求但尚未退出的任务计入「待释放槽位」：同一需求不会被重复抢占
+    # 已发出抢占/取消请求但尚未退出的任务计入「待释放槽位」；同一需求不会被重复抢占。
+    # 按优先级降序遍历排队任务：高优先级排队任务先「认领」可用/待释放槽位，
+    # 使多个高优先级任务在同一轮调度里各自请求所需数量的受害者（无需等上一轮抢占完成）。
     queued = conn.execute(
         "SELECT * FROM jobs WHERE status='QUEUED' ORDER BY priority DESC, created_at ASC"
     ).fetchall()
     running = conn.execute("SELECT * FROM jobs WHERE status='RUNNING'").fetchall()
     pending_release = sum(j["gpus"] for j in running if j["preempt_requested"] or j["cancel_requested"])
+    claimed = 0                # 更高优先级排队任务已认领的槽位（空闲 + 待释放的一部分）
+    requested_now = set()      # 本轮已请求抢占的受害者 id（避免快照过期导致重复选中同一任务）
     for q in queued:
         u = users.get(q["user_id"])
         if u is None or (u["balance"] or 0) <= 0:
             continue
         if running_gpus.get(q["user_id"], 0) + q["gpus"] > u["quota_gpus"]:
             continue  # 被配额阻塞的任务不触发抢占
-        need = q["gpus"] - len(free_slots) - pending_release      # 空闲 + 待释放之后还差多少槽位
+        avail = len(free_slots) + max(0, pending_release - claimed)
+        need = q["gpus"] - avail                                  # 空闲 + 待释放 + 减去高优认领后还差多少
         while need > 0:
             candidates = [j for j in running
-                          if not j["preempt_requested"] and not j["cancel_requested"]
+                          if j["id"] not in requested_now
+                          and not j["preempt_requested"] and not j["cancel_requested"]
                           and q["priority"] - j["priority"] >= config.PREEMPT_GAP]
             if not candidates:
                 break
@@ -181,8 +187,11 @@ def schedule_once(conn, now: float = None) -> list:
             log_event(conn, victim["id"], "PREEMPT",
                       f"收到抢占信号：更高优先级任务「{q['name']}」({q['priority']} 级) 到达，本任务 ({victim['priority']} 级) 将保存检查点后让出 GPU")
             actions.append(f"preempt: {victim['id']} for {q['id']}")
+            requested_now.add(victim["id"])
             pending_release += victim["gpus"]
             need -= victim["gpus"]
+        if q["gpus"] <= len(free_slots) + pending_release - claimed:
+            claimed += q["gpus"]                                  # 该任务将占用空闲/待释放槽位，供后续低优先级任务扣减
 
     conn.commit()
     return actions

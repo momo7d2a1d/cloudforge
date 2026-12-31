@@ -142,25 +142,47 @@ class Worker:
 
     # ---------------------------------------------------------- checkpoint zip
     def _upload_checkpoint(self, job_id: str, ckpt_dir: str, step: int):
+        """打包上传检查点：最多重试 3 次，仅在服务端确认（HTTP 200 且 ok）后才记录成功。"""
+        zpath = ckpt_dir.rstrip("\\/") + ".zip"
+        top = os.path.basename(os.path.normpath(ckpt_dir))
         try:
-            zpath = ckpt_dir.rstrip("\\/") + ".zip"
-            top = os.path.basename(os.path.normpath(ckpt_dir))
             with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
                 for root, _dirs, files in os.walk(ckpt_dir):
                     for fn in files:
                         fp = os.path.join(root, fn)
                         z.write(fp, os.path.join(top, os.path.relpath(fp, ckpt_dir)))
             size_mb = os.path.getsize(zpath) / 1048576.0
-            with open(zpath, "rb") as f:
-                r = self.sess.post(f"{self.server}/api/workers/{self.wid}/checkpoint",
-                                   params={"job_id": job_id, "step": step}, data=f, headers=self.hdr, timeout=300)
-            os.remove(zpath)
-            self.log(f"检查点上传 step={step} → HTTP {r.status_code} ({size_mb:.1f} MB)")
-            self._buf_log(f"[worker] 检查点 checkpoint-{step} 已上传对象存储（{size_mb:.1f} MB）")
-            self._trim_local_checkpoints(ckpt_dir)
+            ok = False
+            last_err = ""
+            for attempt in range(3):
+                try:
+                    with open(zpath, "rb") as f:
+                        r = self.sess.post(f"{self.server}/api/workers/{self.wid}/checkpoint",
+                                           params={"job_id": job_id, "step": step}, data=f, headers=self.hdr, timeout=300)
+                    if r.status_code == 200 and r.json().get("ok"):
+                        ok = True
+                        break
+                    last_err = f"HTTP {r.status_code} {r.text[:120]}"
+                except Exception as e:
+                    last_err = repr(e)
+                self.log(f"检查点上传未确认 step={step}（第 {attempt + 1}/3 次）：{last_err}")
+                time.sleep(1.5)
+            if ok:
+                self.log(f"检查点上传已确认 step={step} HTTP 200 ({size_mb:.1f} MB)")
+                self._buf_log(f"[worker] 检查点 checkpoint-{step} 已上传对象存储（{size_mb:.1f} MB）")
+                self._trim_local_checkpoints(ckpt_dir)
+            else:
+                self.log(f"检查点上传失败 step={step}（重试 3 次未获服务端确认）：{last_err}")
+                self._buf_log(f"[worker] 检查点 checkpoint-{step} 上传失败（重试 3 次未获服务端确认）：{last_err}")
         except Exception as e:
             self.log(f"检查点上传失败: {e!r}")
             self._buf_log(f"[worker] 检查点上传失败: {e!r}")
+        finally:
+            try:
+                if os.path.exists(zpath):
+                    os.remove(zpath)
+            except Exception:
+                pass
 
     def _trim_local_checkpoints(self, keep_dir: str):
         try:

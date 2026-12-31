@@ -245,7 +245,7 @@ async function renderDashboard() {
           <div class="row" style="margin-bottom:10px">
             <div class="card-title" style="margin:0">GPU 槽位 <span class="muted">（实时）</span></div>
             <span class="spacer"></span>
-            <div class="ring" id="dash-ring"><div class="ring-inner"><b id="dash-ring-num">0%</b><span>利用率</span></div></div>
+            <div class="ring" id="dash-ring" title="已占用槽位 ÷ 总槽位（调度占用率，不代表 GPU 硬件计算负载）"><div class="ring-inner"><b id="dash-ring-num">0%</b><span>槽位占用率</span></div></div>
           </div>
           <div id="dash-slots"></div>
         </div>
@@ -275,7 +275,7 @@ async function refreshDashboard() {
     <div class="stat"><div class="stat-label">已完成任务</div><div class="stat-value stat-green">${t.succeeded}</div></div>
     <div class="stat"><div class="stat-label">我的余额</div><div class="stat-value">¥${Number(me.balance).toFixed(2)}</div></div>`;
   $("#dash-slots").innerHTML = slotsHtml(c.slots);
-  // 环形 GPU 利用率
+  // 环形 GPU 槽位占用率（已占用槽位/总槽位）
   const pctG = t.gpus_total ? Math.round((t.gpus_busy / t.gpus_total) * 100) : 0;
   const ringEl = $("#dash-ring");
   if (ringEl) { ringEl.style.setProperty("--p", pctG); $("#dash-ring-num").textContent = pctG + "%"; }
