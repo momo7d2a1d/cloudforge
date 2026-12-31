@@ -23,3 +23,7 @@ models/
 !sim/results/*.png
 !sim/results/*.json
 !sim/results/*.csv
+
+# 演示视频（放在提交包 zip 中，不进 git 仓库）
+*.mp4
+docs/演示视频/
