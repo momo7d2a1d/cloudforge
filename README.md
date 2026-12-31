@@ -9,7 +9,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `docs/云计算技术及应用-大作业报告-云炼CloudForge.docx / .pdf` | 文字版报告（28 页，严格按课件四节结构 + 附录） |
+| `docs/云计算技术及应用-大作业报告-云炼CloudForge.docx / .pdf` | 文字版报告（27 页，严格按课件四节结构 + 附录） |
 | `docs/云炼CloudForge-汇报PPT.pptx` | 汇报 PPT（14 页，含每页演讲者备注） |
 | `docs/幻灯片讲稿.md` | 逐页讲稿（逐页预估合计约 8 分 45 秒）+ 录制小贴士 |
 | `docs/screenshots/` | 云端真机演示截图 15 张（基线 / 抢占 / 故障恢复 / 全站页面） |
@@ -33,7 +33,7 @@
 ## 方法论文档
 
 - 核心算法伪代码：调度（看门狗 → 优先级回填放置 → 抢占 → 结算）见 `control_plane/scheduler.py` 文件头
-- 调度仿真实验：`sim/`（5 种策略 × 6 档负载 × 10 种子），结果与图表在 `sim/results/`；`sim/extra_contrast.py` 为「PREEMPT 与平台配额规则对齐」的对照实验（评审回归）
+- 调度仿真实验：`sim/`（5 种策略 × 6 档负载 × 10 种子），结果与图表在 `sim/results/`；`sim/extra_contrast.py` 为「PREEMPT 与平台配额规则对齐」的对照实验；`sim/extra_load_sweep.py` 为补充轻负载（λ=0.06/0.08/0.09）实验
 - 报告与 PPT：`docs/`
 
 ## 目录结构
@@ -55,7 +55,7 @@ cloudforge/
 │   ├── run_experiments.py
 │   ├── extra_contrast.py     # PREEMPT 配额规则对齐对照（评审回归）
 │   └── results/              # 汇总 CSV / 图表 PNG / key_findings.json / extra_contrast.json
-├── data/                     # 微调数据集（cloud_qa.jsonl，200 条云计算问答）
+├── data/                     # 微调数据集（cloud_qa.jsonl v1=云端实验用；cloud_qa_v2.jsonl 为修订版，见 data/README.md）
 ├── deploy/                   # 部署脚本（docker / AutoDL）
 ├── tools/                    # 测试脚本（状态机测试 / 本地 E2E）
 └── docs/                     # 报告（Word/PDF）、PPT、截图
@@ -121,4 +121,5 @@ python tools/test_worker_ckpt_fail.py # 检查点上传异常回归（服务端 
 python tools/e2e_local.py --steps 2  # 本地真实训练端到端冒烟（CPU 小步数）
 python tools/seed_demo.py            # 可选：把 docs/evidence 的云端演示数据回放到本地库，本地前端即可浏览 5 个演示任务
 python sim/extra_contrast.py         # 仿真 PREEMPT 与平台配额规则的对照实验
+python sim/extra_load_sweep.py       # 补充轻负载（λ=0.06/0.08/0.09，ρ≈0.58/0.77/0.87）仿真
 ```

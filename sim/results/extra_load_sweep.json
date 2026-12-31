@@ -1,0 +1,112 @@
+{
+  "meta": {
+    "lambdas": [
+      0.06,
+      0.08,
+      0.09
+    ],
+    "policies": [
+      "FIFO",
+      "PRIORITY",
+      "PRIORITY+BACKFILL"
+    ],
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "n_gpus": 8,
+    "n_jobs": 400,
+    "expected_gpu_seconds_per_job": 77.1559
+  },
+  "rows": [
+    {
+      "lam": 0.06,
+      "rho": 0.579,
+      "policy": "FIFO",
+      "mean_wait": 70.01,
+      "mean_wait_std": 81.08,
+      "mean_wait_high": 65.61,
+      "gpu_util": 0.5715
+    },
+    {
+      "lam": 0.06,
+      "rho": 0.579,
+      "policy": "PRIORITY",
+      "mean_wait": 42.34,
+      "mean_wait_std": 39.07,
+      "mean_wait_high": 7.79,
+      "gpu_util": 0.5731
+    },
+    {
+      "lam": 0.06,
+      "rho": 0.579,
+      "policy": "PRIORITY+BACKFILL",
+      "mean_wait": 17.37,
+      "mean_wait_std": 10.1,
+      "mean_wait_high": 8.77,
+      "gpu_util": 0.5745
+    },
+    {
+      "lam": 0.08,
+      "rho": 0.772,
+      "policy": "FIFO",
+      "mean_wait": 376.31,
+      "mean_wait_std": 294.01,
+      "mean_wait_high": 366.73,
+      "gpu_util": 0.6701
+    },
+    {
+      "lam": 0.08,
+      "rho": 0.772,
+      "policy": "PRIORITY",
+      "mean_wait": 304.89,
+      "mean_wait_std": 256.7,
+      "mean_wait_high": 13.65,
+      "gpu_util": 0.6853
+    },
+    {
+      "lam": 0.08,
+      "rho": 0.772,
+      "policy": "PRIORITY+BACKFILL",
+      "mean_wait": 49.49,
+      "mean_wait_std": 33.34,
+      "mean_wait_high": 17.04,
+      "gpu_util": 0.7493
+    },
+    {
+      "lam": 0.09,
+      "rho": 0.868,
+      "policy": "FIFO",
+      "mean_wait": 567.67,
+      "mean_wait_std": 350.83,
+      "mean_wait_high": 553.59,
+      "gpu_util": 0.6873
+    },
+    {
+      "lam": 0.09,
+      "rho": 0.868,
+      "policy": "PRIORITY",
+      "mean_wait": 494.18,
+      "mean_wait_std": 298.76,
+      "mean_wait_high": 14.92,
+      "gpu_util": 0.7069
+    },
+    {
+      "lam": 0.09,
+      "rho": 0.868,
+      "policy": "PRIORITY+BACKFILL",
+      "mean_wait": 87.39,
+      "mean_wait_std": 60.43,
+      "mean_wait_high": 20.34,
+      "gpu_util": 0.8147
+    }
+  ]
+}

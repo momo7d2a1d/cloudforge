@@ -141,10 +141,14 @@ class Worker:
             self.log(f"上报进度失败: {e!r}")
 
     # ---------------------------------------------------------- checkpoint zip
-    def _upload_checkpoint(self, job_id: str, ckpt_dir: str, step: int):
-        """打包上传检查点：最多重试 3 次，仅在服务端确认（HTTP 200 且 ok）后才记录成功。"""
+    def _upload_checkpoint(self, job_id: str, ckpt_dir: str, step: int) -> bool:
+        """打包上传检查点：最多重试 3 次，仅在服务端确认（HTTP 200 且 ok）后才记录成功。
+
+        返回值：True = 该检查点已成功持久化到对象存储；False = 未获确认（不得当作已保存）。
+        """
         zpath = ckpt_dir.rstrip("\\/") + ".zip"
         top = os.path.basename(os.path.normpath(ckpt_dir))
+        ok = False
         try:
             with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
                 for root, _dirs, files in os.walk(ckpt_dir):
@@ -152,7 +156,6 @@ class Worker:
                         fp = os.path.join(root, fn)
                         z.write(fp, os.path.join(top, os.path.relpath(fp, ckpt_dir)))
             size_mb = os.path.getsize(zpath) / 1048576.0
-            ok = False
             last_err = ""
             for attempt in range(3):
                 try:
@@ -174,9 +177,11 @@ class Worker:
             else:
                 self.log(f"检查点上传失败 step={step}（重试 3 次未获服务端确认）：{last_err}")
                 self._buf_log(f"[worker] 检查点 checkpoint-{step} 上传失败（重试 3 次未获服务端确认）：{last_err}")
+            return ok
         except Exception as e:
             self.log(f"检查点上传失败: {e!r}")
             self._buf_log(f"[worker] 检查点上传失败: {e!r}")
+            return False
         finally:
             try:
                 if os.path.exists(zpath):
@@ -200,6 +205,7 @@ class Worker:
         started_ok = False
         pending_uploads = []
         last_step = 0
+        ok_steps = []          # 成功持久化到对象存储的检查点步号（供抢占/失败上报如实引用）
         stop_flush = threading.Event()
         flusher = None
         try:
@@ -312,8 +318,10 @@ class Worker:
                         info = json.loads(line[13:])
                         step = int(info["step"])
                         last_step = max(last_step, step)
-                        t = threading.Thread(target=self._upload_checkpoint,
-                                             args=(job_id, info["path"], step), daemon=True)
+                        def _do_upload(_step=step, _path=info["path"]):
+                            if self._upload_checkpoint(job_id, _path, _step):
+                                ok_steps.append(_step)
+                        t = threading.Thread(target=_do_upload, daemon=True)
                         t.start()
                         pending_uploads.append(t)
                     except Exception:
@@ -384,12 +392,23 @@ class Worker:
                 self.log(f"任务 {job_id} 训练完成（{result.get('steps')} 步，final_loss={result.get('final_loss')}）")
             elif code == 42:
                 action = self._interrupt_actions.get(job_id, "preempt")
-                outcome = "canceled" if action == "cancel" else "preempted"
+                latest_ok = max(ok_steps) if ok_steps else 0
+                if action == "cancel":
+                    outcome = "canceled"
+                    msg = f"中断信号 cancel：已在第 {last_step} 步优雅退出"
+                else:
+                    outcome = "preempted"
+                    if latest_ok:
+                        extra = "" if latest_ok >= last_step else \
+                            f"（最新一次检查点上传未确认，续训将从第 {latest_ok} 步的检查点恢复）"
+                        msg = (f"中断信号 preempt：已保存第 {last_step} 步检查点并优雅退出；"
+                               f"对象存储中最近成功持久化的检查点为第 {latest_ok} 步{extra}")
+                    else:
+                        msg = "中断信号 preempt：没有成功持久化的检查点，任务将从头开始训练"
                 self.sess.post(f"{self.server}/api/workers/{self.wid}/stop", json={
-                    "job_id": job_id, "outcome": outcome, "step": last_step,
-                    "message": f"中断信号 {action}：已保存第 {last_step} 步检查点并优雅退出",
+                    "job_id": job_id, "outcome": outcome, "step": last_step, "message": msg,
                 }, headers=self.hdr, timeout=30)
-                self.log(f"任务 {job_id} 响应中断 {action}，已在第 {last_step} 步保存检查点并退出")
+                self.log(f"任务 {job_id} 响应中断 {action}（last_step={last_step}，成功持久化检查点={latest_ok or '无'}）")
             else:
                 with self._buf_lock:
                     tail = "\n".join(self._logs_buf[-6:])

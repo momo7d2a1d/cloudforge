@@ -53,14 +53,14 @@ def main():
     a.cuda_visible = None
 
     w = agent.Worker(a)
-    w._upload_checkpoint("j-test", ck, 7)   # 内部重试 3 次，均收到 HTTP 500
+    ret = w._upload_checkpoint("j-test", ck, 7)   # 内部重试 3 次，均收到 HTTP 500
     logs = list(w._logs_buf)
     srv.shutdown()
 
     claims_ok = any("上传失败" in l for l in logs)
     claims_success = any("已上传对象存储" in l for l in logs)
     print("logs:", logs)
-    ok = claims_ok and not claims_success
+    ok = claims_ok and not claims_success and (ret is False)
     print("PASS" if ok else "FAIL", "| noted failure:", claims_ok, "| wrongly claimed success:", claims_success)
     sys.exit(0 if ok else 1)
 

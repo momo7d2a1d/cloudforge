@@ -1,16 +1,20 @@
 @echo off
-rem äº‘ç‚¼ CloudForge æœ¬åœ°ä¸€é”®å¯åŠ¨ï¼šæŽ§åˆ¶é¢(127.0.0.1:8000) + CPU æ¼”ç¤º Worker
-rem ç”¨æ³•ï¼šåŒå‡»æœ¬æ–‡ä»¶ï¼ˆæˆ–åœ¨ç»ˆç«¯æ‰§è¡Œ start_local.batï¼‰ï¼Œæµè§ˆå™¨æ‰“å¼€ http://127.0.0.1:8000
+rem ÔÆÁ¶ CloudForge ±¾µØÒ»¼üÆô¶¯£º¿ØÖÆÃæ(127.0.0.1:8000) + CPU ÑÝÊ¾ Worker
+rem ÓÃ·¨£ºË«»÷±¾ÎÄ¼þ£¨»òÔÚÖÕ¶ËÖ´ÐÐ start_local.bat£©£¬ä¯ÀÀÆ÷´ò¿ª http://127.0.0.1:8000
+rem ¿ÉÑ¡»·¾³±äÁ¿£¨²»ÉèÔòÓÃÏÂÃæÄ¬ÈÏÖµ£©£º
+rem   CF_MODEL_DIR  ±¾µØ»ù×ùÄ£ÐÍÄ¿Â¼£¨Ä¬ÈÏ D:\models\Qwen£¬ÆäÖÐÓ¦ÓÐ Qwen3.5-0.8B ×ÓÄ¿Â¼£©
+rem   CF_WORKER_NAME / CF_GPU_IDS / CF_WORK_DIR / CF_DATA_DIR
 cd /d "%~dp0"
 if not exist runtime\logs mkdir runtime\logs
+if not defined CF_MODEL_DIR set "CF_MODEL_DIR=D:\models\Qwen"
+if not defined CF_WORKER_NAME set "CF_WORKER_NAME=local-cpu"
+if not defined CF_GPU_IDS set "CF_GPU_IDS=GPU-0"
+if not defined CF_WORK_DIR set "CF_WORK_DIR=.\runtime\worker_work"
 start "cloudforge-control-plane" /min cmd /c "python -m uvicorn control_plane.app:app --host 127.0.0.1 --port 8000 --log-level warning >> runtime\logs\server.log 2>&1"
-timeout /t 2 /nobreak >nul
-set CF_SERVER=http://127.0.0.1:8000
-set CF_WORKER_NAME=local-cpu
-set CF_GPU_IDS=GPU-0
-set CF_MODEL_DIR=D:/models/Qwen
-set CF_WORK_DIR=./runtime/worker_work
+timeout /t 2 /nobreak >/dev/null
+set "CF_SERVER=http://127.0.0.1:8000"
 start "cloudforge-worker" /min cmd /c "python worker\agent.py >> runtime\logs\worker-local-cpu.log 2>&1"
-timeout /t 2 /nobreak >nul
-echo äº‘ç‚¼ CloudForge å·²å¯åŠ¨ï¼šæµè§ˆå™¨æ‰“å¼€ http://127.0.0.1:8000 ï¼ˆè´¦å· fanhaoyu / wangyuxuan / zhangyihaoï¼Œå¯†ç  cloudforgeï¼‰
-echo å…³é—­æ—¶è¯·å…³æŽ‰ä¸¤ä¸ªæœ€å°åŒ–çª—å£ï¼ˆcloudforge-control-planeã€cloudforge-workerï¼‰
+timeout /t 2 /nobreak >/dev/null
+echo ÔÆÁ¶ CloudForge ÒÑÆô¶¯£ºä¯ÀÀÆ÷´ò¿ª http://127.0.0.1:8000 £¨ÕËºÅ fanhaoyu / wangyuxuan / zhangyihao£¬ÃÜÂë cloudforge£©
+echo Ä£ÐÍÄ¿Â¼£º%CF_MODEL_DIR%£¨¿ÉÓÃ»·¾³±äÁ¿ CF_MODEL_DIR ¸²¸Ç£»Èç±¾»úÃ»ÓÐÄ£ÐÍ£¬½ö¿ØÖÆÌ¨/ÀúÊ·ÈÎÎñÕ¹Ê¾²»ÊÜÓ°Ïì£©
+echo ¹Ø±ÕÊ±Çë¹ØµôÁ½¸ö×îÐ¡»¯´°¿Ú£¨cloudforge-control-plane¡¢cloudforge-worker£©
